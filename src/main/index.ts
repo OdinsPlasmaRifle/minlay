@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu } from 'electron'
+import { mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { parseArgs, type LaunchArgs } from './cli'
 import { closeDb, initDb } from './db'
@@ -83,6 +84,27 @@ function createWindow(): void {
   }
 }
 
+/**
+ * Writes down how to start minlay, where mindex looks for it. That is what
+ * lets mindex offer minlay as a reader without the user browsing for it,
+ * however minlay was installed.
+ */
+function recordLaunchCommand(): void {
+  // An AppImage is mounted somewhere new each run; its own path is the stable one.
+  const exec = process.env.APPIMAGE
+    ? [process.env.APPIMAGE]
+    : app.isPackaged
+      ? [process.execPath]
+      : [process.execPath, app.getAppPath()]
+  try {
+    const dir = join(app.getPath('appData'), 'min-shared')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'minlay.json'), JSON.stringify({ exec }, null, 2))
+  } catch (err) {
+    console.error('could not record the launch command', err)
+  }
+}
+
 // One window, one instance: a second launch hands its arguments to the first.
 // They travel as additionalData because Chromium rewrites the raw argv.
 if (!app.requestSingleInstanceLock(launchArgs as unknown as Record<string, unknown>)) {
@@ -100,6 +122,7 @@ if (!app.requestSingleInstanceLock(launchArgs as unknown as Record<string, unkno
 
   app.whenReady().then(() => {
     initDb()
+    recordLaunchCommand()
     setMindexListeners({
       notification: (method) => {
         if (method === 'bookmarks.changed') void refreshBookmarks()

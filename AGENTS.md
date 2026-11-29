@@ -174,8 +174,11 @@ inline scripts the policy forbids.
 - `app.setName('minlay')` pins `userData` to `~/.config/minlay` /
   `%APPDATA%\minlay` in dev and packaged builds alike.
 - `minlay.db` (private database) and `settings.json` live there.
-- `<appData>/min-shared/` belongs to mindex (socket and `mindex.json`); minlay
-  only reads it.
+- `<appData>/min-shared/` is the folder the two apps find each other
+  through. Mindex puts its socket and `mindex.json` there. Minlay writes
+  `minlay.json` there on every start (`recordLaunchCommand` in `index.ts`):
+  the command that starts it, which is how mindex offers minlay as a reader
+  without the user browsing for it. Each app only writes its own file.
 
 ## Toolchain notes
 
