@@ -19,7 +19,7 @@ original design; where it and the code differ, the code and this file win.
 Requires Node 22.12+ (`.nvmrc`).
 
 ```sh
-npm ci --include=dev   # also rebuilds better-sqlite3 for Electron (postinstall)
+npm ci --include=dev   # no compiler needed; install scripts are off (.npmrc)
 npm run dev            # hot-reload dev app
 npm run typecheck      # tsc over main/preload and renderer
 npm run build          # bundle main, preload, renderer into out/
@@ -179,9 +179,15 @@ inline scripts the policy forbids.
 
 ## Toolchain notes
 
-- Electron no longer downloads its binary when the package is installed; it
-  fetches it on first run. electron-vite does not trigger that and fails with
-  "Electron uninstall", so `postinstall` runs `install-electron` first.
+- **Install scripts are off** (`ignore-scripts=true` in `.npmrc`).
+  better-sqlite3 13 ships N-API binaries in its package that work in Node and
+  Electron alike, but `npm ci` ignores its `gypfile: false` and tries to
+  compile it, which fails on a machine with no C++ toolchain. Nothing else
+  here needs an install script. Do not add `electron-rebuild` back, and keep
+  `npmRebuild: false` in `electron-builder.yml` for the same reason.
+- Electron downloads its binary on first run, not on install. The `dev` and
+  `start` scripts run `install-electron` first, which does nothing once the
+  binary is there. Without it electron-vite fails with "Electron uninstall".
 - Kept deliberately identical to mindex (Electron, electron-vite, Vite, React,
   Tailwind 4, TypeScript 7, better-sqlite3). Upgrade the two together.
 - TypeScript 7 has no `baseUrl`; path aliases are written relative (`./src/...`).

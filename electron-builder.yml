@@ -1,5 +1,8 @@
 appId: com.minlay.app
 productName: Minlay
+# better-sqlite3 ships binaries that work in Electron as they are, so there is
+# nothing to recompile when packaging (and no C++ toolchain needed).
+npmRebuild: false
 directories:
   buildResources: resources
   output: dist
