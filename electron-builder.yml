@@ -1,0 +1,23 @@
+appId: com.minlay.app
+productName: Minlay
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**/*
+  - resources/**/*
+fileAssociations:
+  - ext: cbz
+    name: Comic Book Archive
+    mimeType: application/vnd.comicbook+zip
+    role: Viewer
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: resources
+  category: Graphics
+win:
+  target:
+    - nsis
+  icon: resources/icon.ico
