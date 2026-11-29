@@ -1,24 +1,41 @@
 # Minlay
 
-A fast comic viewer. Opens `.cbz`/`.zip` archives and folders of images and
-shows them as one continuous vertical strip. Built with Electron, React and
-SQLite. Companion to [mindex](../mindex), but works on its own.
+Desktop application for reading comics as one continuous strip. Built with Electron, React, and SQLite.
 
-## What it is for
+## Usage
 
-- Open an archive and see the first page straight away, without waiting for
-  the whole file to decompress.
-- Read a list of archives (for example every chapter of a volume) as one
-  continuous strip.
-- Bookmark any number of pages and resume where you left off.
-- Tag what you are reading.
-- Work with [mindex](../mindex) when it is installed: bookmarks and tags for
-  comics in its libraries are kept there, and minlay starts it in the
-  background when needed. Without mindex, minlay keeps its own.
+Opens `.cbz`/`.zip` archives and folders of images. Several can be opened together and are read in order:
+
+```
+minlay [options] <path>...
+
+  <path>...        One or more .cbz/.zip files or image folders, in reading order.
+  --key <string>   Name for a multi-file book, used to resume it later.
+  --file <n>       0-based index of the file to start in.
+  --page <n>       0-based page to start on within that file.
+```
+
+Everything is in the right-click menu. The keyboard shortcuts are:
+
+| Input | Action |
+| --- | --- |
+| Scroll wheel | Scroll the strip; pages follow on continuously |
+| Ctrl + scroll, Ctrl `+` / `-` | Zoom in / out |
+| Ctrl `0` | Reset zoom |
+| PageDown / Right, PageUp / Left | Next / previous page |
+| Ctrl `G` | Go to a page number in the current file |
+| Ctrl `L` | Show a slider across the whole book |
+| Ctrl `B` | Bookmark the current page |
+| Ctrl `T` | Show tags for what you are reading |
+| Ctrl `O` | Open a file |
+| F11 | Switch between full screen and a maximised window |
+| Esc | Close the open dialog or panel; with none open, quit |
+
+When [mindex](../mindex) is installed, bookmarks and tags for comics in its libraries are kept there, and minlay starts it in the background when needed.
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) 22.12 or newer (`.nvmrc` pins 22)
+- [Node.js](https://nodejs.org/) 22.12 or newer (`.nvmrc` pins 22; Node 20 no longer works)
 
 No C++ compiler or Python is needed: the SQLite module ships ready-made
 binaries for Linux, Windows and macOS.
@@ -44,92 +61,66 @@ Type-check the main, preload and renderer code:
 npm run typecheck
 ```
 
-Build without packaging, then launch the built app:
+Build the app (main, preload, and renderer) without packaging:
 
 ```sh
 npm run build
+```
+
+Launch the built app locally:
+
+```sh
 npm start
 ```
 
-## Packaging
+## Production
+
+Install dependencies, including dev — `electron-builder` is a devDependency and packaging fails without it:
 
 ```sh
-npm run package:linux   # AppImage and .deb in dist/
-npm run package:win     # NSIS installer in dist/ (needs Wine when run from Linux)
+npm ci --include=dev
 ```
 
-Options live in `electron-builder.yml`, including the `.cbz` file association.
-Icons are in `resources/`; `icon.svg` is the source for the PNG and ICO.
+### Windows
 
-## Usage
-
-```
-minlay [options] <path>...
-
-  <path>...        One or more .cbz/.zip files or image folders, in reading order.
-  --key <string>   Name for a multi-file book, used to resume it later.
-  --file <n>       0-based index of the file to start in.
-  --page <n>       0-based page to start on within that file.
+```sh
+npm run package:win
 ```
 
-## Controls
+Produces an NSIS installer (`.exe`) in the `dist/` directory. Packaging from Linux for Windows requires [Wine](https://www.winehq.org/).
 
-| Input | Action |
-| --- | --- |
-| Scroll wheel | Scroll the strip; pages follow on continuously |
-| Ctrl + scroll, Ctrl `+` / `-` | Zoom in / out |
-| Ctrl `0` | Reset zoom |
-| PageDown / Right, PageUp / Left | Next / previous page |
-| Ctrl `G` | Go to a page number in the current file |
-| Ctrl `L` | Show a slider across the whole book |
-| Ctrl `B` | Bookmark the current page |
-| Ctrl `T` | Show tags for what you are reading |
-| Ctrl `O` | Open a file |
-| F11 | Switch between full screen and a maximised window |
-| Esc | Close the open dialog or panel; with none open, quit |
-| Right click | The menu: File, View, Read, Preferences |
+### Linux
 
-Minlay opens in full screen; F11 switches to a maximised window and back.
-Everything is in the right-click menu. File has Open Recent, which remembers
-the last ten things opened. Read has page turning, go to page, the slider and
-bookmarks. Preferences has "Resume on Last Page", "Integrate with Mindex"
-(on by default when mindex is installed) and "Toolbar Visible", which shows
-the same menu as a bar along the top of the window (off by default).
+```sh
+npm run package:linux
+```
 
-## Where things are stored
+Produces an AppImage and `.deb` package in the `dist/` directory.
 
-| What | Linux | Windows |
-| --- | --- | --- |
-| Reading progress, settings, and bookmarks and tags for files not in a mindex library | `~/.config/minlay/` | `%APPDATA%\minlay\` |
+---
+
+Output formats, icons, and other options are configured in `electron-builder.yml` — see the [electron-builder docs](https://www.electron.build/configuration).
 
 ## Project structure
 
 ```
 src/
   main/              Electron main process (Node)
-    index.ts         App entry, single-instance lock, window
-    menu.ts          Application menu, context menu, full screen
-    cli.ts           Argument parsing
-    viewer.ts        The open book: opening, progress, bookmarks, context menu
+    ipc.ts           IPC wiring only — delegates to the modules below
+    cli.ts           Command-line argument parsing
+    viewer.ts        The open book: opening, progress, bookmarks
     book.ts          Ordered sources and background indexing
-    sources/         source.ts (interface, ordering, detection), zip.ts, directory.ts
+    sources/         Reading pages from a zip archive or a folder
     protocol.ts      minlay-page:// handler that streams pages to the renderer
     store.ts         Where bookmarks and tags live: mindex or the local database
     mindex.ts        Client for mindex's local API
-    db.ts            Private database: progress, local bookmarks and tags
-    settings.ts      settings.json
-    ipc.ts           IPC wiring only
-  preload/           contextBridge API exposed to the renderer (sandboxed)
-  shared/
-    api.ts           Types and constants shared by main, preload and renderer
-  renderer/
-    index.html       Page shell
-    src/
-      App.tsx        Root: state from main, empty and error screens
-      components/    Strip.tsx (the viewer), Indicator, GoToPage, PageSlider, TagPanel
-      lib/           layout.ts (page positions), api.ts (preload handle)
+    menu.ts          Right-click menu, toolbar, full screen
+    settings.ts      Preferences and recently opened files
+    db.ts            SQLite schema: progress, local bookmarks and tags
+    index.ts         App entry, single-instance lock, window creation
+  preload/           contextBridge API exposed to the renderer
+  shared/            Types and constants used by main, preload and renderer
+  renderer/src/
+    components/      Strip.tsx (the viewer), Indicator, GoToPage, PageSlider, TagPanel
+    lib/             api.ts (typed IPC surface), layout.ts (page positions)
 ```
-
-## Not supported yet
-
-RAR/CBR, 7z and PDF; double-page and right-to-left modes; multiple windows.
