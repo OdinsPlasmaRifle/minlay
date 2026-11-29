@@ -89,8 +89,11 @@ and by running the app.
 - **Full screen is the default.** Leaving it (F11) maximises the window.
 - Recently opened books (paths in order, plus the key) are kept in
   `settings.json`, capped at ten.
-- "Go to page" numbers pages within the current file, matching the indicator.
-  The slider spans the whole book.
+- **Page numbers shown to the reader are book-wide when several files are
+  open** (a volume read as chapters shows "37 / 212"), and within the file
+  otherwise. The indicator, "Go to page" and the slider all follow that one
+  rule; the chapter-local position is in the indicator's hover text.
+  Bookmarks are still stored per file and page.
 
 ### Look
 

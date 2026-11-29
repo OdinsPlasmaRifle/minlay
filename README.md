@@ -23,7 +23,7 @@ Everything is in the right-click menu. The keyboard shortcuts are:
 | Ctrl + scroll, Ctrl `+` / `-` | Zoom in / out |
 | Ctrl `0` | Reset zoom |
 | PageDown / Right, PageUp / Left | Next / previous page |
-| Ctrl `G` | Go to a page number in the current file |
+| Ctrl `G` | Go to a page number |
 | Ctrl `L` | Show a slider across the whole book |
 | Ctrl `B` | Bookmark the current page |
 | Ctrl `T` | Show tags for what you are reading |

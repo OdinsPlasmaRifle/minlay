@@ -316,6 +316,10 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
     scroller.current?.focus()
   }, [])
 
+  const multiFile = book.sources.length > 1
+  const allIndexed = book.sources.every((source) => source.pageCount !== null)
+  const currentSource = current ? book.sources[current.file] : book.sources[0]
+
   const mounted: number[] = []
   for (let i = view.first; i <= view.last; i++) mounted.push(i)
 
@@ -376,10 +380,21 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
       </div>
       {current && !sliderOpen && (
         <Indicator
-          source={book.sources[current.file]}
-          page={current.page}
-          file={current.file}
-          fileCount={book.sources.length}
+          // Several files are one book: count across all of them, once every
+          // file has been indexed and the total is known.
+          page={multiFile ? (allIndexed ? view.current + 1 : current.page + 1) : current.page + 1}
+          pageCount={multiFile ? (allIndexed ? pages.length : null) : currentSource.pageCount}
+          name={currentSource.name}
+          within={
+            multiFile
+              ? {
+                  page: current.page + 1,
+                  pageCount: currentSource.pageCount,
+                  file: current.file + 1,
+                  fileCount: book.sources.length
+                }
+              : undefined
+          }
           bookmarked={bookmarked.has(pageKey(current))}
           zoom={zoom}
         />
@@ -388,19 +403,25 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
         <PageSlider
           count={pages.length}
           index={view.current}
-          label={`${book.sources[current.file].name} · ${current.page + 1} / ${book.sources[current.file].pageCount ?? '…'}`}
+          label={
+            multiFile
+              ? `${currentSource.name} · ${view.current + 1} / ${allIndexed ? pages.length : '…'}`
+              : `${currentSource.name} · ${current.page + 1} / ${currentSource.pageCount ?? '…'}`
+          }
           onChange={jumpTo}
           onClose={closeSlider}
         />
       )}
       {current && tagsOpen && <TagPanel bookId={book.id} file={current.file} onClose={closeTags} />}
       {current && gotoOpen && (
+        // Page numbers mean the same here as in the corner: across the whole
+        // book when several files are open, within the file otherwise.
         <GoToPage
-          sourceName={book.sources[current.file].name}
-          pageCount={book.sources[current.file].pageCount ?? 0}
-          current={current.page}
+          sourceName={multiFile ? `${book.sources.length} files` : currentSource.name}
+          pageCount={multiFile ? pages.length : (currentSource.pageCount ?? 0)}
+          current={multiFile ? view.current : current.page}
           onGo={(page) => {
-            const index = indexByKey.get(pageKey({ file: current.file, page }))
+            const index = multiFile ? page : indexByKey.get(pageKey({ file: current.file, page }))
             if (index !== undefined) jumpTo(index)
             closeGoto()
           }}
