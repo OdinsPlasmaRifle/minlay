@@ -17,6 +17,8 @@ linux:
     - deb
   icon: resources
   category: Graphics
+  # The .deb format requires a maintainer.
+  maintainer: OdinsPlasmaRifle
 win:
   target:
     - nsis

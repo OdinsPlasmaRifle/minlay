@@ -4,9 +4,6 @@ A fast comic viewer. Opens `.cbz`/`.zip` archives and folders of images and
 shows them as one continuous vertical strip. Built with Electron, React and
 SQLite. Companion to [mindex](../mindex), but works on its own.
 
-> **Status:** early scaffold. The app builds and opens an empty window. The
-> viewer itself is not implemented yet; see "Roadmap" below.
-
 ## What it is for
 
 - Open an archive and see the first page straight away, without waiting for
@@ -14,8 +11,10 @@ SQLite. Companion to [mindex](../mindex), but works on its own.
 - Read a list of archives (for example every chapter of a volume) as one
   continuous strip.
 - Bookmark any number of pages and resume where you left off.
-- Share bookmark changes with other apps through a neutral event log, without
-  either app touching the other's database.
+- Tag what you are reading.
+- Work with [mindex](../mindex) when it is installed: bookmarks and tags for
+  comics in its libraries are kept there, and minlay starts it in the
+  background when needed. Without mindex, minlay keeps its own.
 
 ## Prerequisites
 
@@ -62,7 +61,7 @@ npm run package:win     # NSIS installer in dist/ (needs Wine when run from Linu
 Options live in `electron-builder.yml`, including the `.cbz` file association.
 Icons are in `resources/`; `icon.svg` is the source for the PNG and ICO.
 
-## Usage (planned)
+## Usage
 
 ```
 minlay [options] <path>...
@@ -73,42 +72,64 @@ minlay [options] <path>...
   --page <n>       0-based page to start on within that file.
 ```
 
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Scroll wheel | Scroll the strip; pages follow on continuously |
+| Ctrl + scroll, Ctrl `+` / `-` | Zoom in / out |
+| Ctrl `0` | Reset zoom |
+| PageDown / Right, PageUp / Left | Next / previous page |
+| Ctrl `G` | Go to a page number in the current file |
+| Ctrl `L` | Show a slider across the whole book |
+| Ctrl `B` | Bookmark the current page |
+| Ctrl `T` | Show tags for what you are reading |
+| Ctrl `O` | Open a file |
+| F11 | Switch between full screen and a maximised window |
+| Esc | Close the open dialog or panel; with none open, quit |
+| Right click | The menu: File, View, Read, Preferences |
+
+Minlay opens in full screen; F11 switches to a maximised window and back.
+Everything is in the right-click menu. File has Open Recent, which remembers
+the last ten things opened. Read has page turning, go to page, the slider and
+bookmarks. Preferences has "Resume on Last Page", "Integrate with Mindex"
+(on by default when mindex is installed) and "Toolbar Visible", which shows
+the same menu as a bar along the top of the window (off by default).
+
+## Where things are stored
+
+| What | Linux | Windows |
+| --- | --- | --- |
+| Reading progress, settings, and bookmarks and tags for files not in a mindex library | `~/.config/minlay/` | `%APPDATA%\minlay\` |
+
 ## Project structure
 
 ```
 src/
   main/              Electron main process (Node)
-    index.ts         App entry and window creation
+    index.ts         App entry, single-instance lock, window
+    menu.ts          Application menu, context menu, full screen
+    cli.ts           Argument parsing
+    viewer.ts        The open book: opening, progress, bookmarks, context menu
+    book.ts          Ordered sources and background indexing
+    sources/         source.ts (interface, ordering, detection), zip.ts, directory.ts
+    protocol.ts      minlay-page:// handler that streams pages to the renderer
+    store.ts         Where bookmarks and tags live: mindex or the local database
+    mindex.ts        Client for mindex's local API
+    db.ts            Private database: progress, local bookmarks and tags
+    settings.ts      settings.json
     ipc.ts           IPC wiring only
   preload/           contextBridge API exposed to the renderer (sandboxed)
-  shared/            Types shared by main, preload and renderer
-    api.ts           The preload API contract
+  shared/
+    api.ts           Types and constants shared by main, preload and renderer
   renderer/
-    index.html       Page shell and Content-Security-Policy
+    index.html       Page shell
     src/
-      App.tsx        Root component
-      lib/api.ts     Typed handle on the preload API
-      assets/        Stylesheet
+      App.tsx        Root: state from main, empty and error screens
+      components/    Strip.tsx (the viewer), Indicator, GoToPage, PageSlider, TagPanel
+      lib/           layout.ts (page positions), api.ts (preload handle)
 ```
 
-Modules still to be added under `src/main`, as the roadmap reaches them:
+## Not supported yet
 
-| Module | Purpose |
-| --- | --- |
-| `cli.ts` | Argument parsing |
-| `book.ts` | Ordered sources and the page index |
-| `sources/zip.ts`, `sources/directory.ts` | Reading pages from an archive or a folder |
-| `protocol.ts` | `minlay-page://` handler that streams pages to the renderer |
-| `db.ts` | Private database: bookmarks, progress, event cursor |
-| `events.ts` | Shared event log: publish and consume |
-| `settings.ts` | `settings.json` |
-
-## Roadmap
-
-1. Open one `.cbz` and show its pages in a plain strip (proves fast open).
-2. Virtualised strip, zoom, keyboard and wheel controls, context menu.
-3. Bookmarks, progress and resume; settings.
-4. Multi-file books, image folders, single-instance hand-off.
-5. Shared event log.
-6. Packaging and the `.cbz` file association.
-7. Mindex integration (in the mindex repo).
+RAR/CBR, 7z and PDF; double-page and right-to-left modes; multiple windows.
