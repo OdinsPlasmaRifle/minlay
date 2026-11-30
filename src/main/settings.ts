@@ -17,7 +17,8 @@ const DEFAULTS: Settings = {
   resumeLastPage: true,
   zoom: 1,
   toolbarVisible: false,
-  integrateMindex: true
+  integrateMindex: true,
+  seamless: true
 }
 
 let settings: Settings | null = null
@@ -39,7 +40,8 @@ export function getSettings(): Settings {
       toolbarVisible:
         typeof stored.toolbarVisible === 'boolean' ? stored.toolbarVisible : DEFAULTS.toolbarVisible,
       integrateMindex:
-        typeof stored.integrateMindex === 'boolean' ? stored.integrateMindex : DEFAULTS.integrateMindex
+        typeof stored.integrateMindex === 'boolean' ? stored.integrateMindex : DEFAULTS.integrateMindex,
+      seamless: typeof stored.seamless === 'boolean' ? stored.seamless : DEFAULTS.seamless
     }
   } catch {
     // Missing or unreadable: start from the defaults.

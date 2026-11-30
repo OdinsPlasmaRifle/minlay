@@ -13,6 +13,7 @@ import {
   openFolderDialog,
   orderedBookmarks,
   sendCommand,
+  sendSettingsChanged,
   toggleBookmark
 } from './viewer'
 
@@ -139,6 +140,16 @@ function menuTemplate(target: Target | null): Item[] {
           checked: getSettings().resumeLastPage,
           click: (item) => {
             updateSettings({ resumeLastPage: item.checked })
+            buildAppMenu()
+          }
+        },
+        {
+          label: 'Seamless Pages',
+          type: 'checkbox',
+          checked: getSettings().seamless,
+          click: (item) => {
+            updateSettings({ seamless: item.checked })
+            sendSettingsChanged()
             buildAppMenu()
           }
         },

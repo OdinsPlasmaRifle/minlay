@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import {
   computeLayout,
   DEFAULT_PAGE_SIZE,
+  PAGE_GAP,
   pageAt,
   pageKey,
   type PageRef,
@@ -17,6 +18,10 @@ import TagPanel from './TagPanel'
 interface StripProps {
   book: BookState
   zoom: number
+  /** No gap between pages. */
+  seamless: boolean
+  /** Another book is being opened over this one. */
+  loading: boolean
   onZoomChange(zoom: number): void
 }
 
@@ -45,7 +50,13 @@ interface View {
 }
 
 /** The continuous strip of pages: layout, virtualisation, scrolling and input. */
-export default function Strip({ book, zoom, onZoomChange }: StripProps): React.JSX.Element {
+export default function Strip({
+  book,
+  zoom,
+  seamless,
+  loading,
+  onZoomChange
+}: StripProps): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
 
@@ -85,10 +96,11 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
         pages,
         (ref) => sizes.current.get(pageKey(ref)) ?? estimate ?? DEFAULT_PAGE_SIZE,
         viewportWidth,
-        zoom
+        zoom,
+        seamless ? 0 : PAGE_GAP
       ),
     // sizesVersion stands in for the contents of the sizes ref.
-    [pages, estimate, viewportWidth, zoom, sizesVersion]
+    [pages, estimate, viewportWidth, zoom, seamless, sizesVersion]
   )
 
   const bookmarked = useMemo(() => {
@@ -132,8 +144,12 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
     if (!el || viewportWidth === 0 || pages.length === 0) return
     const at = anchor.current
     const index = indexByKey.get(pageKey(at)) ?? Math.min(pages.length - 1, Math.max(0, view.current))
-    el.scrollTop = layout.tops[index] + at.frac * layout.heights[index] - at.viewY
-    el.scrollLeft = horizontal.current * layout.width - el.clientWidth / 2
+    // Only when it would actually move: assigning a scroll position cuts off
+    // a smooth wheel scroll in progress, which reads as a stutter.
+    const top = layout.tops[index] + at.frac * layout.heights[index] - at.viewY
+    const left = horizontal.current * layout.width - el.clientWidth / 2
+    if (Math.abs(el.scrollTop - top) >= 1) el.scrollTop = top
+    if (Math.abs(el.scrollLeft - left) >= 1) el.scrollLeft = left
     updateView()
     // Runs for layout changes only; view.current is just a fallback read.
   }, [layout, indexByKey])
@@ -289,6 +305,10 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
 
   const onPageLoad = (ref: PageRef, img: HTMLImageElement): void => {
     if (!img.naturalWidth || !img.naturalHeight) return
+    // Pages are mounted a few ahead of the viewport, but the browser only
+    // decodes an image when it is about to be painted, which shows as a blank
+    // flash as the page scrolls in. Decoding now means it is ready by then.
+    img.decode().catch(() => {})
     const size = { w: img.naturalWidth, h: img.naturalHeight }
     sizes.current.set(pageKey(ref), size)
     // The first real page is a far better guess for the rest than the default.
@@ -343,7 +363,9 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
               <div
                 key={key}
                 data-page={key}
-                className="absolute bg-neutral-900"
+                // No fill of its own: a page that is not ready yet should be
+                // indistinguishable from the background, not a lighter box.
+                className="absolute"
                 style={{
                   top: layout.tops[index],
                   left: (layout.width - layout.widths[index]) / 2,
@@ -359,7 +381,9 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
                   <img
                     src={pageUrl(book.id, ref.file, ref.page)}
                     alt=""
-                    decoding="async"
+                    // If a page does reach the viewport undecoded, finish it
+                    // before painting rather than painting it blank first.
+                    decoding="sync"
                     draggable={false}
                     className="block h-full w-full select-none"
                     onLoad={(e) => onPageLoad(ref, e.currentTarget)}
@@ -397,6 +421,8 @@ export default function Strip({ book, zoom, onZoomChange }: StripProps): React.J
           }
           bookmarked={bookmarked.has(pageKey(current))}
           zoom={zoom}
+          // Until the first page has arrived there is nothing to look at yet.
+          loading={loading || estimate === null}
         />
       )}
       {current && sliderOpen && (

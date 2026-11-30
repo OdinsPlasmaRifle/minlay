@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AppState } from '../../shared/api'
+import { LoadingIndicator } from './components/Indicator'
 import Strip from './components/Strip'
 import { api } from './lib/api'
 
@@ -61,11 +62,22 @@ export function App(): React.JSX.Element | null {
 
   if (book && hasPages) {
     // Keyed by book so a new book starts from a clean strip.
-    return <Strip key={book.id} book={book} zoom={zoom} onZoomChange={changeZoom} />
+    return (
+      <Strip
+        key={book.id}
+        book={book}
+        zoom={zoom}
+        seamless={state.settings.seamless}
+        loading={state.opening}
+        onZoomChange={changeZoom}
+      />
+    )
   }
 
-  // A book whose first source is empty may still have pages on the way.
-  if (book && indexing) return null
+  // Something is on its way: a file still being opened, or a book whose
+  // first source is empty but may have pages coming. Stay on the dark reading
+  // surface with the loading dots rather than flashing the "open a file" screen.
+  if (state.opening || (book && indexing)) return <LoadingIndicator />
 
   return (
     <main

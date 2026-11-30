@@ -52,6 +52,8 @@ export interface Settings {
   toolbarVisible: boolean
   /** Keep bookmarks and tags in mindex for files in its libraries, starting it if needed. */
   integrateMindex: boolean
+  /** Pages follow each other with no gap. When off, a small gutter separates them. */
+  seamless: boolean
 }
 
 export interface BookState {
@@ -65,6 +67,8 @@ export interface BookState {
 
 export interface AppState {
   book: BookState | null
+  /** Something is being opened and is not on screen yet. */
+  opening: boolean
   /** Shown instead of a book when nothing given on launch could be opened. */
   error: string | null
   settings: Settings

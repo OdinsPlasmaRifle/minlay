@@ -26,6 +26,8 @@ let reading: { bookId: number; file: number; page: number } | null = null
 
 /** Incremented per open, so a slow open that was overtaken can tell. */
 let openGeneration = 0
+/** Opens in progress. Above zero, the renderer shows that something is loading. */
+let opening = 0
 /** The key the open book was launched with, for the recent list. */
 let recentKey: string | undefined
 
@@ -65,6 +67,7 @@ export function getAppState(): AppState {
       start,
       bookmarks
     },
+    opening: opening > 0,
     error,
     settings: getSettings()
   }
@@ -76,6 +79,11 @@ function sendState(): void {
     const name = book?.sources[start.file]?.name
     window.setTitle(name ? `${name} — Minlay` : 'Minlay')
   }
+}
+
+/** Pushes preferences the renderer acts on (the page gap) after one changes. */
+export function sendSettingsChanged(): void {
+  send('state-changed', getAppState())
 }
 
 function sendBookmarks(): void {
@@ -149,6 +157,10 @@ function startPosition(target: Book, args: LaunchArgs): { file: number; page: nu
 
 export async function openBook(args: LaunchArgs): Promise<void> {
   const generation = ++openGeneration
+  // Said before any waiting, so the window never shows the empty "open a
+  // file" screen while a large archive is still being read.
+  opening++
+  sendState()
   const next = await Book.create(args)
 
   let nextStart = { file: 0, page: 0 }
@@ -159,6 +171,7 @@ export async function openBook(args: LaunchArgs): Promise<void> {
     nextStart.page = clampIndex(nextStart.page, info.pageCount ?? 0)
   }
 
+  opening--
   if (generation !== openGeneration) {
     next?.close()
     return

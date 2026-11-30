@@ -22,7 +22,7 @@ export interface Layout {
   height: number
 }
 
-/** Vertical space between pages, in CSS pixels. */
+/** Vertical space between pages when they are not shown seamlessly, in CSS pixels. */
 export const PAGE_GAP = 8
 
 /** Used for pages nothing is known about yet; roughly a manga page. */
@@ -40,7 +40,9 @@ export function computeLayout(
   pages: PageRef[],
   sizeOf: (ref: PageRef) => Size,
   viewportWidth: number,
-  zoom: number
+  zoom: number,
+  /** Vertical space between pages; 0 joins them into one unbroken strip. */
+  gap: number
 ): Layout {
   const tops: number[] = []
   const widths: number[] = []
@@ -55,11 +57,11 @@ export function computeLayout(
     tops.push(y)
     widths.push(width)
     heights.push(height)
-    y += height + PAGE_GAP
+    y += height + gap
     if (width > widest) widest = width
   }
 
-  return { tops, widths, heights, width: widest, height: Math.max(0, y - PAGE_GAP) }
+  return { tops, widths, heights, width: widest, height: Math.max(0, y - gap) }
 }
 
 /** Index of the page at vertical offset `y`; a point in a gap belongs to the page above it. */

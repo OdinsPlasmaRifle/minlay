@@ -87,6 +87,9 @@ and by running the app.
   toolbar again after short delays. Removing that brings back a toolbar that
   appears on one F11 and vanishes on the next.
 - **Full screen is the default.** Leaving it (F11) maximises the window.
+- **Pages are seamless by default**: no gap, one unbroken strip. The
+  "Seamless Pages" preference turns the gutter (`PAGE_GAP`) back on. The gap
+  is an input to `computeLayout`, so nothing else needs to know about it.
 - Recently opened books (paths in order, plus the key) are kept in
   `settings.json`, capped at ten.
 - **Page numbers shown to the reader are book-wide when several files are
