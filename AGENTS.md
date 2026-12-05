@@ -103,7 +103,21 @@ and by running the app.
   All steering is one function, `steer` in `Strip.tsx`, so every input
   behaves alike. It pans a wide page resting in the viewport, stops on a
   wide page when scrolling past it, and does page jump. `heading` tracks
-  where the browser's smooth scroll is going, since `scrollTop` lags behind.
+  where a smooth scroll is going, since `scrollTop` lags behind.
+- **Wheel events are taken all or none, never mid-spin.** Chromium only
+  honours `preventDefault` on the first wheel event of a run; if that one is
+  let through, the rest of the spin scrolls natively whatever the handler
+  does. Steering some events and leaving others let pages scroll past their
+  stop. So where steering might be needed (page jump on, or a wide page
+  mounted) `steer` takes every wheel event and scrolls with `scrollTo`;
+  elsewhere it leaves them all to the browser. Do not go back to deciding
+  per event.
+- **Keeping the reader's place must not fight a scroll in progress.** When
+  the layout changes, the restore effect in `Strip.tsx` moves the scroll by
+  how far the anchored point moved, and leaves it alone if it did not move.
+  It does not compare against `scrollTop`: mid-glide that has run ahead of
+  the anchor, and writing it back cut every smooth scroll short whenever a
+  page finished loading.
 - **Page Jump** (preference, off by default): each page has a rest range
   (`restRange`: top to bottom for a tall page, one centred position for a
   page that fits or is panned). Scrolling is clamped to the range; at its
