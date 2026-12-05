@@ -114,6 +114,8 @@ function menuTemplate(target: Target | null): Item[] {
       submenu: [
         { label: 'Next Page', enabled: hasBook, ...shown('PageDown'), click: () => sendCommand({ type: 'next-page' }) },
         { label: 'Previous Page', enabled: hasBook, ...shown('PageUp'), click: () => sendCommand({ type: 'prev-page' }) },
+        { label: 'First Page', enabled: hasBook, ...shown('Home'), click: () => sendCommand({ type: 'first-page' }) },
+        { label: 'Last Page', enabled: hasBook, ...shown('End'), click: () => sendCommand({ type: 'last-page' }) },
         { label: 'Go to Page…', enabled: hasBook, ...shown('CmdOrCtrl+G'), click: () => sendCommand({ type: 'show-goto' }) },
         { label: 'Page Slider', enabled: hasBook, ...shown('CmdOrCtrl+L'), click: () => sendCommand({ type: 'toggle-slider' }) },
         { label: 'Tags', enabled: hasBook, ...shown('CmdOrCtrl+T'), click: () => sendCommand({ type: 'toggle-tags' }) },
@@ -149,6 +151,18 @@ function menuTemplate(target: Target | null): Item[] {
           checked: getSettings().seamless,
           click: (item) => {
             updateSettings({ seamless: item.checked })
+            sendSettingsChanged()
+            buildAppMenu()
+          }
+        },
+        {
+          // For comics made of separate pages: scrolling stops at the end of
+          // a page, and scrolling on jumps to the next one.
+          label: 'Page Jump',
+          type: 'checkbox',
+          checked: getSettings().pageJump,
+          click: (item) => {
+            updateSettings({ pageJump: item.checked })
             sendSettingsChanged()
             buildAppMenu()
           }

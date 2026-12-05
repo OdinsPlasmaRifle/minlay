@@ -54,6 +54,8 @@ export interface Settings {
   integrateMindex: boolean
   /** Pages follow each other with no gap. When off, a small gutter separates them. */
   seamless: boolean
+  /** Scrolling stops at the end of each page; scrolling on jumps to the next. */
+  pageJump: boolean
 }
 
 export interface BookState {
@@ -86,6 +88,8 @@ export type Command =
   | { type: 'zoom-reset' }
   | { type: 'next-page' }
   | { type: 'prev-page' }
+  | { type: 'first-page' }
+  | { type: 'last-page' }
   | { type: 'toggle-bookmark' }
   | { type: 'show-goto' }
   | { type: 'toggle-slider' }

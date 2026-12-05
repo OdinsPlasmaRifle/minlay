@@ -23,6 +23,7 @@ Everything is in the right-click menu. The keyboard shortcuts are:
 | Ctrl + scroll, Ctrl `+` / `-` | Zoom in / out |
 | Ctrl `0` | Reset zoom |
 | PageDown / Right, PageUp / Left | Next / previous page |
+| Home / End | First / last page |
 | Ctrl `G` | Go to a page number |
 | Ctrl `L` | Show a slider across the whole book |
 | Ctrl `B` | Bookmark the current page |
@@ -30,6 +31,10 @@ Everything is in the right-click menu. The keyboard shortcuts are:
 | Ctrl `O` | Open a file |
 | F11 | Switch between full screen and a maximised window |
 | Esc | Close the open dialog or panel; with none open, quit |
+
+A page much wider than the window is not shrunk to a thin band: it is shown at the window's height, and scrolling pans across it from left to right before moving on.
+
+With **Page Jump** on (under Preferences), scrolling stops at the end of each page, and scrolling again jumps to the next one. It suits comics made of separate pages; leave it off for one long strip.
 
 When [mindex](../mindex) is installed, bookmarks and tags for comics in its libraries are kept there, and minlay starts it in the background when needed.
 

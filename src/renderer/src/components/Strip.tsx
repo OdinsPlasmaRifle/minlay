@@ -20,6 +20,8 @@ interface StripProps {
   zoom: number
   /** No gap between pages. */
   seamless: boolean
+  /** Scrolling stops at the end of each page; scrolling on jumps to the next. */
+  pageJump: boolean
   /** Another book is being opened over this one. */
   loading: boolean
   onZoomChange(zoom: number): void
@@ -31,6 +33,41 @@ const MOUNT_AHEAD = 3
 
 /** Wheel distance that makes one zoom step; smaller trackpad deltas accumulate. */
 const WHEEL_ZOOM_THRESHOLD = 50
+
+/**
+ * With page jump on, this many wheel events in a row against the end of a
+ * page turn it. The ones before are swallowed, so the end of a page is felt
+ * as a small stop, but scrolling on without letting go still gets through.
+ */
+const JUMP_AFTER = 2
+
+/** How far a middle-button drag has to push against a page end to count as one step, in CSS pixels. */
+const DRAG_STEP = 120
+
+/** A middle-button drag does nothing until pulled this far, in CSS pixels. */
+const DRAG_DEAD_ZONE = 12
+
+/** Speed of a middle-button drag: pixels a second for each pixel pulled. */
+const DRAG_SPEED = 10
+
+/** One press of an arrow key, and the share of the viewport Space moves by. */
+const KEY_LINE = 100
+const KEY_SPACE = 0.85
+
+/** What is asking to scroll. */
+type ScrollInput = 'wheel' | 'key' | 'drag'
+
+/** Lines and pages of wheel movement, for mice that report those, in CSS pixels. */
+const WHEEL_LINE = 40
+
+/** How long a wheel scroll is taken to still be gliding to where it was sent, in ms. */
+const WHEEL_SETTLE = 250
+
+/** How far a page too wide for its box has been moved across, in CSS pixels. */
+interface Pan {
+  index: number
+  x: number
+}
 
 /**
  * The reader's place, as "this fraction of this page sits at this height in
@@ -54,11 +91,13 @@ export default function Strip({
   book,
   zoom,
   seamless,
+  pageJump,
   loading,
   onZoomChange
 }: StripProps): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(0)
 
   // Natural sizes learned as images load. A ref plus a version counter, so a
   // burst of loads costs one relayout rather than one each.
@@ -71,6 +110,7 @@ export default function Strip({
   const anchor = useRef<Anchor>({ ...book.start, frac: 0, viewY: 0 })
   const horizontal = useRef(0.5)
   const [view, setView] = useState<View>({ first: 0, last: -1, current: -1 })
+  const [pan, setPan] = useState<Pan>({ index: -1, x: 0 })
   const [gotoOpen, setGotoOpen] = useState(false)
   const [sliderOpen, setSliderOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
@@ -96,12 +136,56 @@ export default function Strip({
         pages,
         (ref) => sizes.current.get(pageKey(ref)) ?? estimate ?? DEFAULT_PAGE_SIZE,
         viewportWidth,
+        viewportHeight,
         zoom,
         seamless ? 0 : PAGE_GAP
       ),
     // sizesVersion stands in for the contents of the sizes ref.
-    [pages, estimate, viewportWidth, zoom, seamless, sizesVersion]
+    [pages, estimate, viewportWidth, viewportHeight, zoom, seamless, sizesVersion]
   )
+
+  /** How far page `index` can be panned; 0 for a page that fits its box. */
+  const maxPan = useCallback(
+    (index: number) => Math.max(0, (layout.imageWidths[index] ?? 0) - (layout.widths[index] ?? 0)),
+    [layout]
+  )
+
+  /**
+   * Where a page rests in the viewport, as the scroll positions of its start
+   * and end. A page taller than the viewport is scrolled from its top to its
+   * bottom. One that fits, and any panned page, sits centred: one position.
+   */
+  const restRange = useCallback(
+    (index: number): [number, number] => {
+      const el = scroller.current
+      if (!el) return [0, 0]
+      const limit = Math.max(0, layout.height - el.clientHeight)
+      const clamp = (y: number): number => Math.min(limit, Math.max(0, y))
+      const top = layout.tops[index]
+      const height = layout.heights[index]
+      if (height <= el.clientHeight || maxPan(index) > 0) {
+        const centred = clamp(top - (el.clientHeight - height) / 2)
+        return [centred, centred]
+      }
+      return [clamp(top), clamp(top + height - el.clientHeight)]
+    },
+    [layout, maxPan]
+  )
+
+  /** Where going to a page puts the viewport. */
+  const landing = useCallback(
+    (index: number) => (pageJump || maxPan(index) > 0 ? restRange(index)[0] : layout.tops[index]),
+    [layout, maxPan, pageJump, restRange]
+  )
+
+  // A panned page is read left to right: the pages before the reader's place
+  // have been panned to their end, the ones after it not at all.
+  const panOf = (index: number): number => {
+    const max = maxPan(index)
+    if (max === 0) return 0
+    if (index === pan.index) return Math.min(pan.x, max)
+    return index < view.current ? max : 0
+  }
 
   const bookmarked = useMemo(() => {
     const fileByPath = new Map(book.sources.map((source, i) => [source.path, i]))
@@ -122,11 +206,17 @@ export default function Strip({
 
     const centre = scrollTop + clientHeight / 2
     const current = pageAt(layout, centre)
-    anchor.current = {
-      ...pages[current],
-      frac: Math.min(1, Math.max(0, (centre - layout.tops[current]) / layout.heights[current])),
-      viewY: clientHeight / 2
-    }
+    anchor.current =
+      scrollTop < 1
+        ? // At the very top, stay there. Holding the centre would slide the
+          // first page down when the window grows, as it does on going full
+          // screen just after opening.
+          { ...pages[0], frac: 0, viewY: 0 }
+        : {
+            ...pages[current],
+            frac: Math.min(1, Math.max(0, (centre - layout.tops[current]) / layout.heights[current])),
+            viewY: clientHeight / 2
+          }
     horizontal.current = layout.width > 0 ? (scrollLeft + clientWidth / 2) / layout.width : 0.5
 
     const first = Math.max(0, pageAt(layout, scrollTop) - MOUNT_BEHIND)
@@ -157,8 +247,12 @@ export default function Strip({
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    setViewportWidth(el.clientWidth)
-    const observer = new ResizeObserver(() => setViewportWidth(el.clientWidth))
+    const measure = (): void => {
+      setViewportWidth(el.clientWidth)
+      setViewportHeight(el.clientHeight)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
     observer.observe(el)
     el.focus()
     return () => observer.disconnect()
@@ -177,23 +271,31 @@ export default function Strip({
     (index: number) => {
       const el = scroller.current
       if (!el || index < 0 || index >= pages.length) return
-      anchor.current = { ...pages[index], frac: 0, viewY: 0 }
-      el.scrollTop = layout.tops[index]
+      const top = landing(index)
+      anchor.current = { ...pages[index], frac: 0, viewY: layout.tops[index] - top }
+      setPan({ index, x: 0 })
+      el.scrollTop = top
       updateView()
     },
-    [layout, pages, updateView]
+    [landing, layout, pages, updateView]
   )
 
   const turnPage = useCallback(
     (direction: 1 | -1) => {
       const el = scroller.current
       if (!el || pages.length === 0) return
-      const top = pageAt(layout, el.scrollTop + 1)
-      if (direction === 1) jumpTo(top + 1)
-      // Going back first returns to the top of the page being read.
-      else jumpTo(el.scrollTop - layout.tops[top] > 4 ? top : top - 1)
+      // Forward is the first page that lands further down than here. Going
+      // back first returns to the start of the page being read.
+      let index = pageAt(layout, el.scrollTop)
+      if (direction === 1) {
+        while (index < pages.length && landing(index) <= el.scrollTop + 1) index++
+      } else {
+        index = Math.min(pages.length - 1, index + 1)
+        while (index >= 0 && landing(index) >= el.scrollTop - 4) index--
+      }
+      jumpTo(index)
     },
-    [jumpTo, layout, pages.length]
+    [jumpTo, landing, layout, pages.length]
   )
 
   const stepZoom = useCallback(
@@ -219,6 +321,10 @@ export default function Strip({
         return turnPage(1)
       case 'prev-page':
         return turnPage(-1)
+      case 'first-page':
+        return jumpTo(0)
+      case 'last-page':
+        return jumpTo(pages.length - 1)
       case 'toggle-bookmark':
         return toggleBookmark()
       case 'show-goto':
@@ -236,6 +342,9 @@ export default function Strip({
   }
   useEffect(() => api.onCommand((command) => runCommand.current(command)), [])
 
+  // Assigned further down, once everything it needs exists.
+  const steer = useRef<(delta: number, input: ScrollInput) => boolean>(() => false)
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const ctrl = e.ctrlKey || e.metaKey
@@ -252,9 +361,18 @@ export default function Strip({
         else return
       } else if (typing) {
         return
+      } else if (pageJump && !e.altKey && (e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        // With page jump on these stop at page ends like the wheel does.
+        // Otherwise the browser scrolls for them, and does it well.
+        const view = scroller.current?.clientHeight ?? 0
+        if (e.key === ' ') steer.current((e.shiftKey ? -1 : 1) * view * KEY_SPACE, 'key')
+        else if (!e.shiftKey) steer.current(e.key === 'ArrowDown' ? KEY_LINE : -KEY_LINE, 'key')
+        else return
       } else if (!e.altKey && !e.shiftKey) {
         if (e.key === 'PageDown' || e.key === 'ArrowRight') turnPage(1)
         else if (e.key === 'PageUp' || e.key === 'ArrowLeft') turnPage(-1)
+        else if (e.key === 'Home') jumpTo(0)
+        else if (e.key === 'End') jumpTo(pages.length - 1)
         else return
       } else {
         return
@@ -263,7 +381,7 @@ export default function Strip({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onZoomChange, stepZoom, toggleBookmark, turnPage])
+  }, [jumpTo, onZoomChange, pageJump, pages.length, stepZoom, toggleBookmark, turnPage])
 
   // Esc closes whatever is open on top of the pages, one thing at a time.
   // Only with nothing open does it reach App, which quits. Captured, so this
@@ -282,24 +400,194 @@ export default function Strip({
     return () => window.removeEventListener('keydown', onEscape, { capture: true })
   }, [gotoOpen, tagsOpen, sliderOpen])
 
-  // Ctrl + wheel zooms. Registered by hand because React's wheel listeners are
-  // passive and could not stop the scroll.
+  // --- Steered scrolling --------------------------------------------------
+  //
+  // Scrolling is left to the browser, which does it smoothly, except where it
+  // has to be steered: panning across a wide page, and stopping at the end of
+  // a page when page jump is on. Every way of scrolling goes through `steer`
+  // so they all behave alike: the wheel, the keys, and dragging with the
+  // middle button.
+
+  // Steps in a row pushing against the end of a page, and which way.
+  const push = useRef({ count: 0, down: true })
+  // Where the scroll is heading. The browser glides there over a few frames,
+  // so `scrollTop` lags behind what has already been asked for.
+  const heading = useRef({ top: 0, time: 0 })
+
+  /**
+   * Moves by `delta` pixels of scrolling intent. Returns false when there is
+   * nothing to steer and a wheel event can be left to the browser; other
+   * inputs have no browser behaviour to fall back on, so are always handled.
+   */
+  steer.current = (delta, input) => {
+    const el = scroller.current
+    if (!el || pages.length === 0 || delta === 0) return false
+    const now = performance.now()
+    const viewHeight = el.clientHeight
+    const down = delta > 0
+    const limit = Math.max(0, el.scrollHeight - viewHeight)
+    // A drag moves a little every frame, with nothing gliding.
+    const smooth = input !== 'drag'
+    const from =
+      smooth && now - heading.current.time < WHEEL_SETTLE ? heading.current.top : el.scrollTop
+
+    const moveTo = (top: number, glide: boolean): void => {
+      heading.current = { top, time: now }
+      el.scrollTo({ top, behavior: glide ? 'smooth' : 'instant' })
+      if (!glide) updateView()
+    }
+    const scrollOn = (): boolean => {
+      const top = Math.min(limit, Math.max(0, from + delta))
+      if (input === 'wheel') {
+        heading.current = { top, time: now }
+        return false
+      }
+      moveTo(top, smooth)
+      return true
+    }
+
+    const current = pageAt(layout, el.scrollTop + viewHeight / 2)
+    const pushed = push.current.down === down ? push.current.count : 0
+    push.current = { count: 0, down }
+
+    // A wide page in its resting place is panned across before anything else moves.
+    const reach = maxPan(current)
+    if (reach > 0 && Math.abs(el.scrollTop - restRange(current)[0]) < 2) {
+      const x = panOf(current)
+      const next = Math.min(reach, Math.max(0, x + delta))
+      if (next !== x) {
+        setPan({ index: current, x: next })
+        return true
+      }
+    }
+
+    if (!pageJump) {
+      // Scrolling past a wide page stops on it, at the side it is entered from.
+      for (let i = view.first; i <= view.last; i++) {
+        if (maxPan(i) === 0) continue
+        const rest = restRange(i)[0]
+        const crossing = down
+          ? from < rest - 1 && from + delta >= rest
+          : from > rest + 1 && from + delta <= rest
+        if (!crossing) continue
+        setPan({ index: i, x: down ? 0 : maxPan(i) })
+        moveTo(rest, smooth)
+        return true
+      }
+      return scrollOn()
+    }
+
+    const [start, end] = restRange(current)
+    const edge = down ? end : start
+    const atEdge = down ? from >= edge - 1 : from <= edge + 1
+    if (atEdge) {
+      const target = current + (down ? 1 : -1)
+      if (target < 0 || target >= pages.length) return true
+      // A wheel notch or a key press is one step. A drag has no steps, so
+      // the distance it would have gone stands in for them.
+      const count = pushed + (input === 'drag' ? Math.abs(delta) / DRAG_STEP : 1)
+      if (count < JUMP_AFTER) {
+        push.current.count = count
+        return true
+      }
+      // Forward lands on the start of the next page, back on the end of the previous one.
+      setPan({ index: target, x: down ? 0 : maxPan(target) })
+      moveTo(restRange(target)[down ? 0 : 1], false)
+      return true
+    }
+    if (down ? from + delta > edge : from + delta < edge) {
+      moveTo(edge, smooth)
+      return true
+    }
+    return scrollOn()
+  }
+
+  // The wheel. Registered by hand because React's wheel listeners are passive
+  // and could not stop the scroll. Ctrl + wheel zooms.
   const wheelRemainder = useRef(0)
   useEffect(() => {
     const el = scroller.current
     if (!el) return
     const onWheel = (e: WheelEvent): void => {
-      if (!e.ctrlKey && !e.metaKey) return
-      e.preventDefault()
-      wheelRemainder.current += e.deltaY
-      if (Math.abs(wheelRemainder.current) < WHEEL_ZOOM_THRESHOLD) return
-      // One step per notch, however far a single notch reports it moved.
-      stepZoom(wheelRemainder.current > 0 ? -1 : 1)
-      wheelRemainder.current = 0
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        wheelRemainder.current += e.deltaY
+        if (Math.abs(wheelRemainder.current) < WHEEL_ZOOM_THRESHOLD) return
+        // One step per notch, however far a single notch reports it moved.
+        stepZoom(wheelRemainder.current > 0 ? -1 : 1)
+        wheelRemainder.current = 0
+        return
+      }
+      // Sideways scrolling is the reader's own business.
+      if (e.shiftKey || e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      const delta =
+        e.deltaMode === 1
+          ? e.deltaY * WHEEL_LINE
+          : e.deltaMode === 2
+            ? e.deltaY * el.clientHeight
+            : e.deltaY
+      if (steer.current(delta, 'wheel')) e.preventDefault()
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [stepZoom])
+
+  // Holding the middle button and pulling scrolls, faster the further the
+  // pointer is pulled. Windows has this built in, but its version moves the
+  // page without telling anyone, so with page jump on it is done here instead
+  // and goes through `steer` like everything else.
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || !pageJump) return
+    let frame = 0
+    let origin = 0
+    let pointer = 0
+    let last = 0
+    const tick = (time: number): void => {
+      const pull = pointer - origin
+      const beyond = Math.abs(pull) - DRAG_DEAD_ZONE
+      if (beyond > 0) {
+        const delta = (Math.sign(pull) * beyond * DRAG_SPEED * (time - last)) / 1000
+        steer.current(delta, 'drag')
+      }
+      last = time
+      frame = requestAnimationFrame(tick)
+    }
+    const stop = (): void => {
+      if (!frame) return
+      cancelAnimationFrame(frame)
+      frame = 0
+      setDragging(false)
+    }
+    const onDown = (e: MouseEvent): void => {
+      if (e.button !== 1) return
+      // Also keeps the built-in version from starting.
+      e.preventDefault()
+      stop()
+      origin = pointer = e.clientY
+      last = performance.now()
+      setDragging(true)
+      frame = requestAnimationFrame(tick)
+    }
+    const onMove = (e: MouseEvent): void => {
+      pointer = e.clientY
+    }
+    const onUp = (e: MouseEvent): void => {
+      if (e.button === 1) stop()
+    }
+    el.addEventListener('mousedown', onDown)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    window.addEventListener('blur', stop)
+    return () => {
+      stop()
+      el.removeEventListener('mousedown', onDown)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('blur', stop)
+    }
+  }, [pageJump])
 
   // --- Page loading ----------------------------------------------------------
 
@@ -354,6 +642,7 @@ export default function Strip({
           if (current) api.showContextMenu(book.id, current.file, current.page)
         }}
         className="h-full overflow-auto outline-none [scrollbar-width:none]"
+        style={dragging ? { cursor: 'ns-resize' } : undefined}
       >
         <div className="relative" style={{ width: layout.width, height: layout.height }}>
           {mounted.map((index) => {
@@ -365,7 +654,8 @@ export default function Strip({
                 data-page={key}
                 // No fill of its own: a page that is not ready yet should be
                 // indistinguishable from the background, not a lighter box.
-                className="absolute"
+                // A page drawn wider than its box shows the part panned to.
+                className="absolute overflow-hidden"
                 style={{
                   top: layout.tops[index],
                   left: (layout.width - layout.widths[index]) / 2,
@@ -385,7 +675,11 @@ export default function Strip({
                     // before painting rather than painting it blank first.
                     decoding="sync"
                     draggable={false}
-                    className="block h-full w-full select-none"
+                    className="block h-full max-w-none select-none transition-transform duration-150 ease-out"
+                    style={{
+                      width: layout.imageWidths[index],
+                      transform: `translateX(${-panOf(index)}px)`
+                    }}
                     onLoad={(e) => onPageLoad(ref, e.currentTarget)}
                     onError={() => setFailed((prev) => new Set(prev).add(key))}
                   />

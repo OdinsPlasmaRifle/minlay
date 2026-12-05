@@ -15,8 +15,14 @@ export interface Size {
 
 export interface Layout {
   tops: number[]
+  /** Width of the box a page is shown in. */
   widths: number[]
   heights: number[]
+  /**
+   * Width the page image is drawn at. More than the box for a panned page,
+   * which shows one window-width of itself at a time.
+   */
+  imageWidths: number[]
   /** Full scrollable size of the strip. */
   width: number
   height: number
@@ -35,11 +41,18 @@ export function pageKey(ref: PageRef): string {
 /**
  * At 100% a page is drawn at its native width, shrunk to the viewport if it
  * is wider and never enlarged. Zoom multiplies that width.
+ *
+ * A page wider than it is tall can end up as a thin band when shrunk that
+ * way (a panorama, or a spread in a narrow window). Such a page is instead
+ * drawn as tall as the viewport, still never enlarged, and overflows its box
+ * sideways: it is panned across rather than shrunk. A wide page that fills
+ * the viewport's height when fitted to its width is left alone.
  */
 export function computeLayout(
   pages: PageRef[],
   sizeOf: (ref: PageRef) => Size,
   viewportWidth: number,
+  viewportHeight: number,
   zoom: number,
   /** Vertical space between pages; 0 joins them into one unbroken strip. */
   gap: number
@@ -47,21 +60,32 @@ export function computeLayout(
   const tops: number[] = []
   const widths: number[] = []
   const heights: number[] = []
+  const imageWidths: number[] = []
   let y = 0
   let widest = viewportWidth
 
   for (const ref of pages) {
     const size = sizeOf(ref)
-    const width = Math.max(1, Math.round(Math.min(size.w, viewportWidth) * zoom))
-    const height = Math.max(1, Math.round((width * size.h) / size.w))
+    let width = Math.max(1, Math.round(Math.min(size.w, viewportWidth) * zoom))
+    let height = Math.max(1, Math.round((width * size.h) / size.w))
+    let imageWidth = width
+    if (size.w > size.h && height < viewportHeight * zoom) {
+      const tall = Math.max(1, Math.round(Math.min(size.h, viewportHeight) * zoom))
+      if (tall > height) {
+        height = tall
+        imageWidth = Math.max(1, Math.round((height * size.w) / size.h))
+        // The box stays what it was: as wide as the page could be without overflowing.
+      }
+    }
     tops.push(y)
     widths.push(width)
     heights.push(height)
+    imageWidths.push(imageWidth)
     y += height + gap
     if (width > widest) widest = width
   }
 
-  return { tops, widths, heights, width: widest, height: Math.max(0, y - gap) }
+  return { tops, widths, heights, imageWidths, width: widest, height: Math.max(0, y - gap) }
 }
 
 /** Index of the page at vertical offset `y`; a point in a gap belongs to the page above it. */

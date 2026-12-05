@@ -90,6 +90,30 @@ and by running the app.
 - **Pages are seamless by default**: no gap, one unbroken strip. The
   "Seamless Pages" preference turns the gutter (`PAGE_GAP`) back on. The gap
   is an input to `computeLayout`, so nothing else needs to know about it.
+- **A wide page is panned, not shrunk.** `computeLayout` gives a page that is
+  wider than tall, and would be shorter than the viewport when fitted to its
+  width, the viewport's height instead (never above native size). Its box
+  keeps the fitted width and clips the image; `layout.imageWidths` is the
+  drawn width. The pan is a transform on the image (`pan` state in
+  `Strip.tsx`), not the scroller's `scrollLeft`, so other pages stay centred.
+  Pages before the reader's place count as fully panned, later ones as not.
+  Panning runs left to right; there is no right-to-left setting yet.
+- **Scrolling is left to the browser except where it must be steered**,
+  because native scrolling is smooth and hand-set scroll positions are not.
+  All steering is one function, `steer` in `Strip.tsx`, so every input
+  behaves alike. It pans a wide page resting in the viewport, stops on a
+  wide page when scrolling past it, and does page jump. `heading` tracks
+  where the browser's smooth scroll is going, since `scrollTop` lags behind.
+- **Page Jump** (preference, off by default): each page has a rest range
+  (`restRange`: top to bottom for a tall page, one centred position for a
+  page that fits or is panned). Scrolling is clamped to the range; at its
+  edge, the page turns on the `JUMP_AFTER`-th step in a row pushing against
+  it. It counts steps and uses no timer: a timed pause felt stubborn, and
+  scrolling on without letting go must still turn the page. The wheel,
+  Space, the up and down arrows and a middle-button drag all go through it.
+  With page jump on, those keys and the drag are handled by minlay rather
+  than the browser (the browser's own middle-button scrolling, Windows
+  only, moves the page with no event to steer). With it off they are native.
 - Recently opened books (paths in order, plus the key) are kept in
   `settings.json`, capped at ten.
 - **Page numbers shown to the reader are book-wide when several files are

@@ -18,7 +18,8 @@ const DEFAULTS: Settings = {
   zoom: 1,
   toolbarVisible: false,
   integrateMindex: true,
-  seamless: true
+  seamless: true,
+  pageJump: false
 }
 
 let settings: Settings | null = null
@@ -41,7 +42,8 @@ export function getSettings(): Settings {
         typeof stored.toolbarVisible === 'boolean' ? stored.toolbarVisible : DEFAULTS.toolbarVisible,
       integrateMindex:
         typeof stored.integrateMindex === 'boolean' ? stored.integrateMindex : DEFAULTS.integrateMindex,
-      seamless: typeof stored.seamless === 'boolean' ? stored.seamless : DEFAULTS.seamless
+      seamless: typeof stored.seamless === 'boolean' ? stored.seamless : DEFAULTS.seamless,
+      pageJump: typeof stored.pageJump === 'boolean' ? stored.pageJump : DEFAULTS.pageJump
     }
   } catch {
     // Missing or unreadable: start from the defaults.

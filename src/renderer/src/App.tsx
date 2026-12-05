@@ -68,6 +68,7 @@ export function App(): React.JSX.Element | null {
         book={book}
         zoom={zoom}
         seamless={state.settings.seamless}
+        pageJump={state.settings.pageJump}
         loading={state.opening}
         onZoomChange={changeZoom}
       />
