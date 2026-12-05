@@ -67,8 +67,12 @@ const WHEEL_LINE = 40
  */
 const WHEEL_GLIDE_FROM = 40
 
-/** The longest a smooth scroll is trusted to still be on its way, in ms. */
-const GLIDE_LIMIT = 500
+/**
+ * How quickly a glide closes on where it is going: higher is snappier. The
+ * glide is a critically damped spring, so it settles in roughly 5 / this
+ * many seconds without overshooting.
+ */
+const GLIDE_RATE = 20
 
 /** How far a page too wide for its box has been moved across, in CSS pixels. */
 interface Pan {
@@ -115,8 +119,19 @@ export default function Strip({
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
 
   const anchor = useRef<Anchor>({ ...book.start, frac: 0, viewY: 0 })
-  // See "Steered scrolling" below.
-  const heading = useRef({ top: 0, since: 0 })
+  // Set when the reader is put somewhere exactly (opening, going to a page).
+  // The anchor then stays that exact spot until they scroll away from it.
+  // Otherwise it would be re-taken at the screen centre, and the page would
+  // drift off its mark as sizes arrive and the window settles.
+  const pinned = useRef<Anchor | null>({ ...book.start, frac: 0, viewY: 0 })
+  // The glide: a smooth scroll run frame by frame here. See "Steered scrolling".
+  const glide = useRef({ frame: 0, target: 0, position: 0, velocity: 0, last: 0 })
+  const stopGlide = useCallback(() => {
+    cancelAnimationFrame(glide.current.frame)
+    glide.current.frame = 0
+    glide.current.velocity = 0
+  }, [])
+  useEffect(() => stopGlide, [stopGlide])
   const horizontal = useRef(0.5)
   const [view, setView] = useState<View>({ first: 0, last: -1, current: -1 })
   const [pan, setPan] = useState<Pan>({ index: -1, x: 0 })
@@ -215,8 +230,16 @@ export default function Strip({
 
     const centre = scrollTop + clientHeight / 2
     const current = pageAt(layout, centre)
-    anchor.current =
-      scrollTop < 1
+    const pin = pinned.current
+    const pinIndex = pin ? indexByKey.get(pageKey(pin)) : undefined
+    if (pin && pinIndex !== undefined) {
+      const limit = Math.max(0, layout.height - clientHeight)
+      const spot = layout.tops[pinIndex] + pin.frac * layout.heights[pinIndex] - pin.viewY
+      if (Math.abs(scrollTop - Math.min(limit, Math.max(0, spot))) >= 2) pinned.current = null
+    }
+    anchor.current = pinned.current
+      ? pinned.current
+      : scrollTop < 1
         ? // At the very top, stay there. Holding the centre would slide the
           // first page down when the window grows, as it does on going full
           // screen just after opening.
@@ -235,7 +258,7 @@ export default function Strip({
         ? prev
         : { first, last, current }
     )
-  }, [layout, pages])
+  }, [indexByKey, layout, pages])
 
   // Whenever the layout changes, put the anchored point back where it was.
   const laidOut = useRef<{ layout: typeof layout; indexByKey: typeof indexByKey } | null>(null)
@@ -249,28 +272,24 @@ export default function Strip({
     const oldIndex = before?.indexByKey.get(pageKey(at))
     laidOut.current = { layout, indexByKey }
 
-    if (before && oldIndex !== undefined) {
-      // Move by exactly as far as the anchored point moved, and not at all
-      // if it did not. The scroll position itself is not compared: during a
-      // smooth scroll it has run ahead of the anchor, and writing it back
-      // would cut the scroll short every time a page finished loading.
+    // The scroll position is worked out afresh from the anchor and never
+    // from `scrollTop`, which cannot be trusted here: when the pages above
+    // shrink, the browser has already clamped it by the time this runs.
+    let top = place - at.viewY
+    const g = glide.current
+    if (g.frame && before && oldIndex !== undefined) {
+      // Mid-glide the anchor is a frame or two behind. The glide knows where
+      // it has got to, so move that by as far as the anchored point moved.
+      // Going back to the anchor would cut the glide short every time a page
+      // finished loading.
       const shift = place - (before.layout.tops[oldIndex] + at.frac * before.layout.heights[oldIndex])
-      if (Math.abs(shift) >= 1) {
-        const gliding = performance.now() - heading.current.since < GLIDE_LIMIT
-        el.scrollTop += shift
-        // Writing the position stopped any smooth scroll; send it on again.
-        if (gliding) {
-          heading.current.top += shift
-          el.scrollTo({ top: heading.current.top, behavior: 'smooth' })
-        }
-      }
+      g.position += shift
+      g.target += shift
+      top = g.position
     } else {
-      const top = place - at.viewY
-      if (Math.abs(el.scrollTop - top) >= 1) {
-        el.scrollTop = top
-        heading.current.since = 0
-      }
+      stopGlide()
     }
+    if (Math.abs(el.scrollTop - top) >= 1) el.scrollTop = top
     const left = horizontal.current * layout.width - el.clientWidth / 2
     if (Math.abs(el.scrollLeft - left) >= 1) el.scrollLeft = left
     updateView()
@@ -305,13 +324,13 @@ export default function Strip({
       const el = scroller.current
       if (!el || index < 0 || index >= pages.length) return
       const top = landing(index)
-      anchor.current = { ...pages[index], frac: 0, viewY: layout.tops[index] - top }
+      anchor.current = pinned.current = { ...pages[index], frac: 0, viewY: layout.tops[index] - top }
       setPan({ index, x: 0 })
-      heading.current.since = 0
+      stopGlide()
       el.scrollTop = top
       updateView()
     },
-    [landing, layout, pages, updateView]
+    [landing, layout, pages, stopGlide, updateView]
   )
 
   const turnPage = useCallback(
@@ -444,22 +463,50 @@ export default function Strip({
 
   // Steps in a row pushing against the end of a page, and which way.
   const push = useRef({ count: 0, down: true })
-  // Where the scroll was last sent, and when. A smooth scroll takes a few
-  // frames to get there, so for a moment `scrollTop` lags behind what has
-  // already been asked for, and the next step has to build on the
-  // destination. Declared further up as `heading`; anything else that moves
-  // the scroll clears it.
+
+  // Smooth scrolling is done here, frame by frame, as a critically damped
+  // spring pulled towards a destination. Each new step only moves the
+  // destination, so speed builds and fades without a jolt however the wheel
+  // is turned. The browser's own smooth scroll restarts its easing on every
+  // step, which is felt as a judder on a notched wheel.
+  const glideTo = (top: number): void => {
+    const el = scroller.current
+    if (!el) return
+    const g = glide.current
+    g.target = top
+    if (g.frame) return
+    g.position = el.scrollTop
+    g.velocity = 0
+    g.last = performance.now()
+    const tick = (time: number): void => {
+      // A long frame is treated as a short one, so nothing lurches after a stall.
+      const dt = Math.min(0.05, (time - g.last) / 1000)
+      g.last = time
+      const offset = g.position - g.target
+      const pull = (g.velocity + GLIDE_RATE * offset) * dt
+      const decay = Math.exp(-GLIDE_RATE * dt)
+      g.position = g.target + (offset + pull) * decay
+      g.velocity = (g.velocity - GLIDE_RATE * pull) * decay
+      if (Math.abs(g.position - g.target) < 0.5 && Math.abs(g.velocity) < 10) {
+        el.scrollTop = g.target
+        g.frame = 0
+        g.velocity = 0
+        return
+      }
+      el.scrollTop = g.position
+      g.frame = requestAnimationFrame(tick)
+    }
+    g.frame = requestAnimationFrame(tick)
+  }
 
   /**
-   * Moves by `delta` pixels of scrolling intent. Returns false when the wheel
-   * event behind it should be left to the browser.
+   * Moves by `delta` pixels of scrolling intent. Returns false when there is
+   * nothing to move.
    *
-   * A wheel event can only be taken from the browser at the start of a run of
-   * them: once the browser has begun scrolling for a spin of the wheel, it
-   * ignores `preventDefault` for the rest of that spin. So the choice is made
-   * for a stretch of the book, not event by event. Wherever anything might
-   * need steering (page jump on, or a wide page nearby) every wheel event is
-   * taken and the scrolling is done here; elsewhere all of them are left.
+   * Every wheel event is taken from the browser, always. Chromium only
+   * honours `preventDefault` on the first wheel event of a spin; if that one
+   * is let through, the rest of the spin scrolls natively whatever is done
+   * here, straight past any stop. So no wheel scrolling is left to it.
    */
   steer.current = (delta, input) => {
     const el = scroller.current
@@ -471,25 +518,18 @@ export default function Strip({
     // wheel moves; neither glides.
     const smooth =
       input === 'key' || (input === 'wheel' && Math.abs(delta) >= WHEEL_GLIDE_FROM)
-    const now = performance.now()
-    // Once a scroll has arrived the two agree, so only how long to trust the
-    // destination needs deciding.
-    const from = now - heading.current.since < GLIDE_LIMIT ? heading.current.top : el.scrollTop
+    // A glide has not reached where it is going yet, and the next step
+    // builds on the destination, not on wherever it has got to.
+    const from = glide.current.frame ? glide.current.target : el.scrollTop
 
-    const moveTo = (top: number, glide: boolean): void => {
-      heading.current = { top, since: glide ? now : 0 }
-      el.scrollTo({ top, behavior: glide ? 'smooth' : 'instant' })
-      if (!glide) updateView()
+    const moveTo = (top: number, gliding: boolean): void => {
+      if (gliding) return glideTo(top)
+      stopGlide()
+      el.scrollTop = top
+      updateView()
     }
-    let steering = pageJump
-    for (let i = view.first; i <= view.last && !steering; i++) steering = maxPan(i) > 0
     const scrollOn = (): boolean => {
-      const top = Math.min(limit, Math.max(0, from + delta))
-      if (input === 'wheel' && !steering) {
-        heading.current = { top, since: now }
-        return false
-      }
-      moveTo(top, smooth)
+      moveTo(Math.min(limit, Math.max(0, from + delta)), smooth)
       return true
     }
 

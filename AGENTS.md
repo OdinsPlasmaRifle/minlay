@@ -98,26 +98,29 @@ and by running the app.
   `Strip.tsx`), not the scroller's `scrollLeft`, so other pages stay centred.
   Pages before the reader's place count as fully panned, later ones as not.
   Panning runs left to right; there is no right-to-left setting yet.
-- **Scrolling is left to the browser except where it must be steered**,
-  because native scrolling is smooth and hand-set scroll positions are not.
-  All steering is one function, `steer` in `Strip.tsx`, so every input
-  behaves alike. It pans a wide page resting in the viewport, stops on a
-  wide page when scrolling past it, and does page jump. `heading` tracks
-  where a smooth scroll is going, since `scrollTop` lags behind.
-- **Wheel events are taken all or none, never mid-spin.** Chromium only
-  honours `preventDefault` on the first wheel event of a run; if that one is
-  let through, the rest of the spin scrolls natively whatever the handler
-  does. Steering some events and leaving others let pages scroll past their
-  stop. So where steering might be needed (page jump on, or a wide page
-  mounted) `steer` takes every wheel event and scrolls with `scrollTo`;
-  elsewhere it leaves them all to the browser. Do not go back to deciding
-  per event.
-- **Keeping the reader's place must not fight a scroll in progress.** When
-  the layout changes, the restore effect in `Strip.tsx` moves the scroll by
-  how far the anchored point moved, and leaves it alone if it did not move.
-  It does not compare against `scrollTop`: mid-glide that has run ahead of
-  the anchor, and writing it back cut every smooth scroll short whenever a
-  page finished loading.
+- **Wheel scrolling is done by minlay, not the browser.** Every wheel event
+  is `preventDefault`ed and goes through `steer` in `Strip.tsx`, which also
+  handles the keys and middle-button drag when page jump is on, so every
+  input behaves alike. Two reasons, both learned the hard way:
+  - Chromium only honours `preventDefault` on the first wheel event of a
+    spin. Steering some events and leaving others to the browser let pages
+    scroll past their stop, unpredictably. Do not go back to deciding per
+    event.
+  - The browser's smooth scroll (native or `scrollTo`) restarts its easing
+    on every wheel notch, which judders. `glideTo` runs a critically damped
+    spring frame by frame instead; a new notch only moves its target.
+  `steer` pans a wide page resting in the viewport, stops on a wide page
+  when scrolling past it, and does page jump. While a glide runs, the next
+  step builds on its target, since `scrollTop` has not got there yet.
+- **Keeping the reader's place** (the restore effect in `Strip.tsx`) has two
+  traps, both hit before:
+  - Never build on `scrollTop` after a layout change. When pages above
+    shrink (the size guess changing as the first image loads, say) the
+    browser has already clamped it. Work the position out from the anchor.
+    Getting this wrong made a resumed book open on the wrong page.
+  - Mid-glide the anchor lags the real position, so snapping to it cuts the
+    glide short whenever a page finishes loading. There the glide's own
+    position is shifted by how far the anchored point moved.
 - **Page Jump** (preference, off by default): each page has a rest range
   (`restRange`: top to bottom for a tall page, one centred position for a
   page that fits or is panned). Scrolling is clamped to the range; at its
